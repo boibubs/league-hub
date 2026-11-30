@@ -1,0 +1,7 @@
+*
+!.gitignore
+!league_hub.py
+!template.html
+!.github/
+!.github/workflows/
+!.github/workflows/update.yml
