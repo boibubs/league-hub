@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "0 14 * * 2,3"  # Tuesdays and Wednesdays, 14:00 UTC (8am Central standard time)
+        - cron: "0 14 * * 1,2,3"  # Mon, Tue, Wed at 14:00 UTC (8am Central standard time)
 
 permissions:
   contents: read
