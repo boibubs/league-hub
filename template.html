@@ -69,10 +69,17 @@ const divs=[...new Set(S.teams.map(t=>t.div))];
 function order(st,games){
   const wp=id=>{const r=st[id];return (r.w+r.t/2)/((r.w+r.l+r.t)||1)};
   const ids=S.teams.map(t=>t.id), h2h={};
-  if(S.tiebreak==='H2H_RECORD') ids.forEach(id=>{
-    const tied=new Set(ids.filter(o=>o!==id&&wp(o)===wp(id)));let w=0,n=0;
-    games.forEach(g=>{const me=g.h===id?'H':g.a===id?'A':null;if(!me||!tied.has(me==='H'?g.a:g.h))return;n++;w+=g.win===me?1:g.win==='T'?.5:0});
-    h2h[id]=n?w/n:.5});
+  if(S.tiebreak==='H2H_RECORD') [...new Set(ids.map(wp))].forEach(p=>{
+    const tied=ids.filter(i=>wp(i)===p);if(tied.length<2)return;
+    const pair={};tied.forEach(i=>pair[i]={});const w=Object.fromEntries(tied.map(i=>[i,0]));
+    games.forEach(g=>{if(!pair[g.h]||!pair[g.a])return;
+      pair[g.h][g.a]=(pair[g.h][g.a]||0)+1;pair[g.a][g.h]=(pair[g.a][g.h]||0)+1;
+      w[g.h]+=g.win==='H'?1:g.win==='T'?.5:0;w[g.a]+=g.win==='A'?1:g.win==='T'?.5:0});
+    // head-to-head only counts if every tied pair has met the same number of times
+    const counts=new Set(tied.flatMap(i=>tied.filter(o=>o!==i).map(o=>pair[i][o]||0)));
+    if(counts.size!==1||counts.has(0))return;
+    tied.forEach(i=>{const n=Object.values(pair[i]).reduce((a,b)=>a+b,0);h2h[i]=w[i]/n});
+  });
   ids.sort((a,b)=>wp(b)-wp(a)||(h2h[b]??0)-(h2h[a]??0)||st[b].pf-st[a].pf);
   if(divs.length<2)return ids;
   const champs=divs.map(d=>ids.find(i=>T[i].div===d)).sort((a,b)=>ids.indexOf(a)-ids.indexOf(b));
@@ -146,7 +153,7 @@ V.Standings=()=>{
     const act=(t.w+t.t/2)/((t.w+t.l+t.t)||1), luck=n?(act-w/n)*done.filter(g=>g.h===id||g.a===id).length:0;
     return [`${i+1}. ${tn(id)} <span class="mute">${mn(t.mgr)}</span>`,rec(t),t.pf.toFixed(1),t.pa.toFixed(1),n?Math.round(100*w/n)+'%':'-',(luck>0?'+':'')+luck.toFixed(1),tag(status(id))]});
   return card('Current standings',table(['Team','Record','PF','PA','All-play','Luck (wins)','Status'],rows,CUT),
-    `Line marks the top ${CUT}. All-play is your record against every team every week. Luck is wins above what all-play suggests.`);
+    `Line marks the top ${CUT}. Tiebreaker: ${S.tiebreak==='H2H_RECORD'?'head-to-head, then points for':S.tiebreak==='TOTAL_POINTS_SCORED'?'points for':'points for (ESPN setting '+esc(S.tiebreak)+' is not modeled)'}. All-play is your record against every team every week. Luck is wins above what all-play suggests.`);
 };
 V['Playoff odds']=()=>{
   const {res,swing}=sim(), o=S.teams.map(t=>t.id).sort((a,b)=>res[b].make-res[a].make||res[b].wins-res[a].wins);
