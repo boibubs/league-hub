@@ -42,6 +42,27 @@ def fetch_season(cfg, year):
     raise RuntimeError(f"ESPN returned HTTP {code} for {year} (tried: {statuses}, {login})")
 
 
+def label_bracket(teams, games, reg_weeks, playoff_teams):
+    """ESPN sometimes omits playoffTierType. Rebuild the championship bracket from seeds:
+    a playoff game counts only while both teams are still unbeaten in the playoffs.
+    Returns the teams still alive at the end."""
+    seed = {t["id"]: t["seed"] for t in teams}
+    alive = {i for i, s in seed.items() if 0 < s <= playoff_teams}
+    for wk in sorted({g["wk"] for g in games if g["wk"] > reg_weeks}):
+        out = set()
+        for g in (g for g in games if g["wk"] == wk):
+            h, a = g["h"], g["a"]
+            real = h in alive and a in alive
+            g["tier"] = "WINNERS_BRACKET" if real else "CONSOLATION"
+            if real and g["win"]:
+                if g["win"] == "T":  # higher seed advances
+                    out.add(max(h, a, key=seed.get))
+                else:
+                    out.add(a if g["win"] == "H" else h)
+        alive -= out
+    return alive
+
+
 def build(seasons, current_year):
     """Turn raw ESPN season payloads into the small structure the page uses.
     ESPN member IDs are replaced by numbers so they never reach the page."""
@@ -51,6 +72,8 @@ def build(seasons, current_year):
         key = team.get("primaryOwner") or (team.get("owners") or [f"team{team['id']}"])[0]
         m = members.get(key, {})
         name = f"{m.get('firstName', '')} {m.get('lastName', '')}".strip() or m.get("displayName")
+        if key not in key_to_id and name and name in managers:
+            key_to_id[key] = managers.index(name)  # same person, second ESPN account
         if key not in key_to_id:
             key_to_id[key] = len(managers)
             managers.append(name or f"Manager {len(managers) + 1}")
@@ -74,7 +97,7 @@ def build(seasons, current_year):
                 "w": rec["wins"], "l": rec["losses"], "t": rec["ties"],
                 "pf": round(rec["pointsFor"], 2), "pa": round(rec["pointsAgainst"], 2),
                 "seed": t.get("playoffSeed", 0),
-                "final": t.get("rankCalculatedFinal", 0),
+                "final": t.get("rankFinal") or t.get("rankCalculatedFinal") or 0,
                 "espnPct": (t.get("currentSimulationResults") or {}).get("playoffPct"),
             })
         games = []
@@ -86,8 +109,16 @@ def build(seasons, current_year):
                 "wk": g["matchupPeriodId"], "h": h["teamId"], "a": a["teamId"],
                 "hs": round(h.get("totalPoints", 0), 2), "as": round(a.get("totalPoints", 0), 2),
                 "win": {"HOME": "H", "AWAY": "A", "TIE": "T"}.get(g.get("winner"), None),
-                "tier": g.get("playoffTierType", "NONE"),
+                "tier": g.get("playoffTierType"),
             })
+        reg, count = sch["matchupPeriodCount"], sch["playoffTeamCount"]
+        if not any(g["tier"] for g in games if g["wk"] > reg):
+            alive = label_bracket(teams, games, reg, count)
+            if year < current_year:
+                champs = {t["id"] for t in teams if t["final"] == 1}
+                ok = alive == champs
+                print(f"playoffs {year}: " + ("bracket matches ESPN's champion" if ok
+                      else "WARNING, bracket does not match ESPN's champion"))
         out.append({
             "year": year, "name": s.get("name", "League"), "teams": teams, "games": games,
             "regWeeks": sch["matchupPeriodCount"],
