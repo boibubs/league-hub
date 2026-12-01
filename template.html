@@ -198,6 +198,7 @@ const H=[];D.seasons.forEach(s=>{const m=Object.fromEntries(s.teams.map(t=>[t.id
     if(!g.win||(playoff&&g.tier!=='WINNERS_BRACKET'))return;
     H.push({year:s.year,wk:g.wk,playoff,a:m[g.h],b:m[g.a],as:g.hs,bs:g.as,win:g.win==='H'?'a':g.win==='A'?'b':'t'})})});
 H.sort((x,y)=>x.year-y.year||x.wk-y.wk);
+const MODERN=2021, HM=H.filter(g=>g.year>=MODERN); // records use the modern era only
 const wlt=(games,m)=>{let w=0,l=0,t=0,pf=0,pa=0;games.forEach(g=>{const s=g.a===m?'a':g.b===m?'b':null;if(!s)return;g.win==='t'?t++:g.win===s?w++:l++;pf+=s==='a'?g.as:g.bs;pa+=s==='a'?g.bs:g.as});return{w,l,t,pf,pa,n:w+l+t}};
 const between=(x,y)=>H.filter(g=>(g.a===x&&g.b===y)||(g.a===y&&g.b===x));
 const M=D.managers.map((_,i)=>i);
@@ -208,13 +209,13 @@ V['Head-to-head']=()=>{
   return card('Rivalry lookup',`<p><select data-rv="a">${opts(list,rv.a)}</select> vs <select data-rv="b">${opts(list,rv.b)}</select></p>`+
       (r.n?`<p><b>${mn(rv.a)} is ${rec(r)}</b> against ${mn(rv.b)}, scoring ${(r.pf/r.n).toFixed(1)} to ${(r.pa/r.n).toFixed(1)} per game.</p>`+
       table(['Season','Week',mn(rv.a),mn(rv.b)],g.slice().reverse().map(x=>{const f=x.a===rv.a;return [x.year+(x.playoff?' (playoffs)':''),x.wk,(f?x.as:x.bs).toFixed(2),(f?x.bs:x.as).toFixed(2)]})):'<p>No games between these two.</p>'))+
-    card('All current managers',table(['Record of ↓ vs →',...cur.map(mn)],cur.map(a=>[mn(a),...cur.map(b=>{if(a===b)return'—';const q=wlt(between(a,b),a);return q.n?rec(q):''})])),'Regular season plus championship-bracket games.');
+    card('All current managers',table(['Record of ↓ vs →',...cur.map(mn)],cur.map(a=>[mn(a),...cur.map(b=>{if(a===b)return'—';const q=wlt(between(a,b),a);return q.n?rec(q):''})])),'All seasons. Regular season plus championship-bracket games.');
 };
 V.History=()=>{
   const past=D.seasons.filter(s=>s.teams.some(t=>t.final===1)&&(s.year<D.current));
   const titles=m=>past.filter(s=>s.teams.some(t=>t.mgr===m&&t.final===1)).length;
-  const rows=M.map(m=>({m,...wlt(H.filter(g=>!g.playoff),m),p:wlt(H.filter(g=>g.playoff),m)})).sort((a,b)=>(b.w+b.t/2)/(b.n||1)-(a.w+a.t/2)/(a.n||1));
-  const sides=H.flatMap(g=>[{m:g.a,o:g.b,s:g.as,os:g.bs,g},{m:g.b,o:g.a,s:g.bs,os:g.as,g}]);
+  const rows=M.map(m=>({m,...wlt(HM.filter(g=>!g.playoff),m),p:wlt(HM.filter(g=>g.playoff),m)})).filter(r=>r.n||r.p.n).sort((a,b)=>(b.w+b.t/2)/(b.n||1)-(a.w+a.t/2)/(a.n||1));
+  const sides=HM.flatMap(g=>[{m:g.a,o:g.b,s:g.as,os:g.bs,g},{m:g.b,o:g.a,s:g.bs,os:g.as,g}]);
   const when=g=>`${g.year} wk ${g.wk}`;
   const top=(f)=>sides.slice().sort(f)[0];
   const recs=[];
@@ -226,9 +227,11 @@ V.History=()=>{
     const c=sides.filter(y=>y.s>y.os).sort((a,b)=>(a.s-a.os)-(b.s-b.os))[0];if(c)add('Closest win',c,'by '+(c.s-c.os).toFixed(2));
   }
   const streak=M.map(m=>{let c=0,best=0;H.forEach(g=>{const s=g.a===m?'a':g.b===m?'b':null;if(!s)return;c=g.win===s?c+1:0;best=Math.max(best,c)});return[m,best]}).sort((a,b)=>b[1]-a[1])[0];
-  return card('Champions',past.length?table(['Season','Champion','Team','Runner-up'],past.slice().reverse().map(s=>{const c=s.teams.find(t=>t.final===1),r=s.teams.find(t=>t.final===2);return[s.year,mn(c.mgr),esc(c.name),r?mn(r.mgr):'-']})):'No completed seasons found.')+
-    card('All-time records',table(['Manager','Regular season','Win %','Avg score','Playoff games','Titles'],rows.map(r=>[mn(r.m),rec(r),r.n?(100*(r.w+r.t/2)/r.n).toFixed(1)+'%':'-',r.n?(r.pf/r.n).toFixed(1):'-',rec(r.p),titles(r.m)])))+
-    card('Record book',table(['Record','Manager','Mark','Opponent','When'],recs)+`<p>Longest win streak: <b>${mn(streak[0])}</b>, ${streak[1]} games.</p>`,'Two-week playoff matchups count as one combined score.');
+  const ringed=M.filter(titles).sort((a,b)=>titles(b)-titles(a));
+  return (ringed.length?card('Championships',table(['Manager','Titles','Years'],ringed.map(m=>[mn(m),titles(m),past.filter(s=>s.teams.some(t=>t.mgr===m&&t.final===1)).map(s=>s.year).join(', ')]))):'')+
+    card('Champions by season',past.length?table(['Season','Champion','Team','Runner-up'],past.slice().reverse().map(s=>{const c=s.teams.find(t=>t.final===1),r=s.teams.find(t=>t.final===2);return[s.year,mn(c.mgr),esc(c.name),r?mn(r.mgr):'-']})):'No completed seasons found.')+
+    card(`Records since ${MODERN}`,table(['Manager','Regular season','Win %','Avg score','Playoff games'],rows.map(r=>[mn(r.m),rec(r),r.n?(100*(r.w+r.t/2)/r.n).toFixed(1)+'%':'-',r.n?(r.pf/r.n).toFixed(1):'-',rec(r.p)])))+
+    card(`Record book`,table(['Record','Manager','Mark','Opponent','When'],recs)+`<p>Longest win streak: <b>${mn(streak[0])}</b>, ${streak[1]} games.</p>`);
 };
 
 let tab='Standings';
